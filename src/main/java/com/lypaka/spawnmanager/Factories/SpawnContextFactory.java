@@ -22,6 +22,12 @@ public class SpawnContextFactory {
 
     public static SpawnContext create (ServerPlayerEntity player, ServerWorld world, BlockPos position, Area area, SpawnType type) {
 
+        return create(player, world, position, area, type, "none");
+
+    }
+
+    public static SpawnContext create (ServerPlayerEntity player, ServerWorld world, BlockPos position, Area area, SpawnType type, String fishingRod) {
+
         return new SpawnContext(
                 player,
                 world,
@@ -32,7 +38,8 @@ public class SpawnContextFactory {
                 getWeather(player, world, position),
                 getLocation(world, position),
                 getBlock(world, position),
-                getSeason(player, world, position)
+                getSeason(player, world, position),
+                fishingRod == null || fishingRod.isBlank() ? "none" : fishingRod.trim().toLowerCase(Locale.ROOT)
         );
 
     }

@@ -75,7 +75,7 @@ public class SpawnHandler {
                     Area candidateArea = AreaHandler.getLowestPriorityArea(candidate.getX(), candidate.getY(), candidate.getZ(), context.world());
                     if (candidateArea != context.area()) return false;
                     SpawnContext candidateContext = createContext(context, candidate);
-                    return SpawnConditionFilter.matches(data.conditions(), candidateContext);
+                    return SpawnConditionFilter.matches(data, candidateContext);
 
                 });
 
@@ -110,7 +110,14 @@ public class SpawnHandler {
 
     private static SpawnContext createContext (SpawnContext context, BlockPos position) {
 
-        return SpawnContextFactory.create(context.player(), context.world(), position, context.area(), context.type());
+        return SpawnContextFactory.create(
+                context.player(),
+                context.world(),
+                position,
+                context.area(),
+                context.type(),
+                context.fishingRod()
+        );
 
     }
 

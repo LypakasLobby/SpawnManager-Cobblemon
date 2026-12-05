@@ -7,5 +7,6 @@ public record SpawnConditions (
         List<String> weathers,
         List<String> locations,
         List<String> blocks,
-        List<String> seasons
+        List<String> seasons,
+        List<String> fishingRods
 ) { }

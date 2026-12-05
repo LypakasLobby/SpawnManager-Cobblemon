@@ -3,7 +3,8 @@
   "package": "com.lypaka.spawnmanager.Mixins",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "FishingBobberMixin"
+    "FishingBobberMixin",
+    "PokeRodFishingBobberMixin"
   ],
   "injectors": {
     "defaultRequire": 1

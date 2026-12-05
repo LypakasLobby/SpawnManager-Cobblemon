@@ -113,7 +113,8 @@ public class SpawnDataLoader {
                 getCondition(ccm, index, "Weather"),
                 getCondition(ccm, index, "Location"),
                 getCondition(ccm, index, "Blocks"),
-                getCondition(ccm, index, "Season")
+                getCondition(ccm, index, "Season"),
+                getCondition(ccm, index, "Fishing-Rods")
         );
         return new SpawnData(species, form, levels, weight, groupSize, conditions);
 

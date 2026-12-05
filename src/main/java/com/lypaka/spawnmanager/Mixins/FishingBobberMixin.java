@@ -24,10 +24,12 @@ public abstract class FishingBobberMixin {
         if (!(bobber.getOwner() instanceof ServerPlayerEntity player)) return;
         if (bobber.getHookedEntity() != null) return;
         if (this.hookCountdown <= 0) return;
-        boolean spawned = FishSpawner.attemptSpawn(player, bobber.getBlockPos());
-        if (!spawned) return;
+        if (!FishSpawner.isManaged(player, bobber.getBlockPos())) return;
+
+        boolean spawned = FishSpawner.attemptSpawn(player, bobber.getBlockPos(), "none");
+
         bobber.discard();
-        cir.setReturnValue(1);
+        cir.setReturnValue(spawned ? 1 : 0);
 
     }
 

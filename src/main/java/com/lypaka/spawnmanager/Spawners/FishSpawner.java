@@ -19,26 +19,81 @@ import java.util.List;
 
 public class FishSpawner {
 
-    public static boolean attemptSpawn (ServerPlayerEntity player, BlockPos position) {
+    public static boolean isManaged (ServerPlayerEntity player, BlockPos position) {
 
         ServerWorld world = player.getServerWorld();
-        if (!world.getFluidState(position).isIn(FluidTags.WATER)) {
+        position = resolveWaterPosition(world, position);
+        if (position == null) return false;
 
-            if (!world.getFluidState(position.down()).isIn(FluidTags.WATER)) return false;
-            position = position.down();
+        Area area = resolveArea(world, position);
+        if (area == null) return false;
 
-        }
-        List<Area> areas = AreaHandler.getSortedAreas(position.getX(), position.getY(), position.getZ(), world);
-        if (areas.isEmpty()) return false;
-        Area area = areas.getFirst();
+        SpawnerData spawner = SpawnRegistry.get(area, SpawnType.FISH);
+        return spawner != null;
+
+    }
+
+    public static boolean attemptSpawn (ServerPlayerEntity player, BlockPos position) {
+
+        return attemptSpawn(player, position, "none");
+
+    }
+
+    public static boolean attemptSpawn (ServerPlayerEntity player, BlockPos position, String fishingRod) {
+
+        ServerWorld world = player.getServerWorld();
+        position = resolveWaterPosition(world, position);
+        if (position == null) return false;
+
+        Area area = resolveArea(world, position);
+        if (area == null) return false;
+
         SpawnerData spawner = SpawnRegistry.get(area, SpawnType.FISH);
         if (spawner == null || spawner.spawns().isEmpty()) return false;
+
         SpawnerSettings settings = spawner.settings();
         if (settings.spawnAttemptChance() <= 0.0) return false;
+
         String block = Registries.BLOCK.getId(world.getBlockState(position).getBlock()).toString();
         if (!settings.blockIDs().isEmpty() && !settings.blockIDs().contains(block)) return false;
-        SpawnContext context = SpawnContextFactory.create(player, world, position, area, SpawnType.FISH);
+
+        SpawnContext context = SpawnContextFactory.create(
+                player,
+                world,
+                position,
+                area,
+                SpawnType.FISH,
+                fishingRod
+        );
         return !SpawnHandler.attemptSpawn(context).isEmpty();
+
+    }
+
+    private static BlockPos resolveWaterPosition (ServerWorld world, BlockPos position) {
+
+        if (world.getFluidState(position).isIn(FluidTags.WATER)) {
+
+            return position;
+
+        }
+        if (world.getFluidState(position.down()).isIn(FluidTags.WATER)) {
+
+            return position.down();
+
+        }
+        return null;
+
+    }
+
+    private static Area resolveArea (ServerWorld world, BlockPos position) {
+
+        List<Area> areas = AreaHandler.getSortedAreas(
+                position.getX(),
+                position.getY(),
+                position.getZ(),
+                world
+        );
+        return areas.isEmpty() ? null : areas.getFirst();
 
     }
 

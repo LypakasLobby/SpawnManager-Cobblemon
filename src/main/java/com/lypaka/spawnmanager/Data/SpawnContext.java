@@ -15,5 +15,6 @@ public record SpawnContext (
         String weather,
         String location,
         String block,
-        String season
+        String season,
+        String fishingRod
 ) {}
