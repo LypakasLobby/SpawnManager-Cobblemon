@@ -22,7 +22,8 @@ public class SpawnConditionFilter {
         return matchesCondition(conditions.times(), context.time())
                 && matchesCondition(conditions.weathers(), context.weather())
                 && matchesCondition(conditions.locations(), context.location())
-                && matchesCondition(conditions.blocks(), context.block());
+                && matchesCondition(conditions.blocks(), context.block())
+                && matchesCondition(conditions.seasons(), context.season());
 
     }
 

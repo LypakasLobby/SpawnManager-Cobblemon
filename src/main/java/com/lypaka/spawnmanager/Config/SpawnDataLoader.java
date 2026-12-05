@@ -97,17 +97,6 @@ public class SpawnDataLoader {
 
     }
 
-    private static List<String> loadCondition (ComplexConfigManager ccm, int index, String condition) throws ObjectMappingException {
-
-        if (ccm.getConfigNode(index, "Conditions", condition).isVirtual()) {
-
-            return List.of("any");
-
-        }
-        return ccm.getConfigNode(index, "Conditions", condition).getList(TypeToken.of(String.class));
-
-    }
-
     private static SpawnData parse (ComplexConfigManager ccm, int index) throws ObjectMappingException {
 
         String species = ccm.getConfigNode(index, "Species").getString();
@@ -119,7 +108,8 @@ public class SpawnDataLoader {
                 getCondition(ccm, index, "Time"),
                 getCondition(ccm, index, "Weather"),
                 getCondition(ccm, index, "Location"),
-                getCondition(ccm, index, "Blocks")
+                getCondition(ccm, index, "Blocks"),
+                getCondition(ccm, index, "Season")
         );
         return new SpawnData(species, form, levels, weight, groupSize, conditions);
 
@@ -127,8 +117,13 @@ public class SpawnDataLoader {
 
     private static List<String> getCondition (ComplexConfigManager ccm, int index, String key) throws ObjectMappingException {
 
+        if (ccm.getConfigNode(index, "Conditions", key).isVirtual()) {
+
+            return List.of("any");
+
+        }
         List<String> values = ccm.getConfigNode(index, "Conditions", key).getList(TypeToken.of(String.class));
-        return values.isEmpty() ? List.of("any") : values;
+        return values == null || values.isEmpty() ? List.of("any") : values;
 
     }
 

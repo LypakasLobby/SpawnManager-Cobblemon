@@ -1,8 +1,10 @@
 package com.lypaka.spawnmanager.Factories;
 
 import com.lypaka.areamanager.Areas.Area;
-import com.lypaka.deskribe.Managers.PlayerTimeManager;
-import com.lypaka.deskribe.Managers.PlayerWeatherManager;
+import com.lypaka.areamanager.Regions.Region;
+import com.lypaka.areamanager.Regions.RegionHandler;
+import com.lypaka.deskribe.DeskribeEnvironmentAPI;
+import com.lypaka.lypakautils.Handlers.WorldHandlers;
 import com.lypaka.spawnmanager.Data.SpawnContext;
 import com.lypaka.spawnmanager.Data.SpawnType;
 import net.fabricmc.loader.api.FabricLoader;
@@ -29,7 +31,8 @@ public class SpawnContextFactory {
                 getTime(player, world),
                 getWeather(player, world, position),
                 getLocation(world, position),
-                getBlock(world, position)
+                getBlock(world, position),
+                getSeason(player, world, position)
         );
 
     }
@@ -37,9 +40,14 @@ public class SpawnContextFactory {
     private static String getTime (ServerPlayerEntity player, ServerWorld world) {
 
         long time = world.getTimeOfDay();
-        if (DESKRIBE_LOADED && player != null && PlayerTimeManager.hasOverride(player)) {
+        if (DESKRIBE_LOADED && player != null) {
 
-            time = PlayerTimeManager.getTime(player);
+            Long override = DeskribeEnvironmentAPI.getTime(player);
+            if (override != null) {
+
+                time = override;
+
+            }
 
         }
         time = Math.floorMod(time, 24000L);
@@ -54,7 +62,7 @@ public class SpawnContextFactory {
 
         if (DESKRIBE_LOADED && player != null) {
 
-            PlayerWeatherManager.Weather weather = PlayerWeatherManager.getWeather(player);
+            var weather = DeskribeEnvironmentAPI.getWeather(player);
             if (weather != null) {
 
                 return weather.name().toLowerCase(Locale.ROOT);
@@ -70,6 +78,25 @@ public class SpawnContextFactory {
 
         }
         return "clear";
+
+    }
+
+    private static String getSeason (ServerPlayerEntity player, ServerWorld world, BlockPos position) {
+
+        if (!DESKRIBE_LOADED || player == null) return null;
+
+        Region region = RegionHandler.getRegionAtLocation(
+                WorldHandlers.getWorldName(world),
+                position.getX(),
+                position.getY(),
+                position.getZ()
+        );
+
+        if (region == null) return null;
+
+        var season = DeskribeEnvironmentAPI.getSeason(player, region.getName());
+
+        return season == null ? null : season.name().toLowerCase(Locale.ROOT);
 
     }
 

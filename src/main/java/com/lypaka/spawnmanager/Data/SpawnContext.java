@@ -14,5 +14,6 @@ public record SpawnContext (
         String time,
         String weather,
         String location,
-        String block
+        String block,
+        String season
 ) {}
