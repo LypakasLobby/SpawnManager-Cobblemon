@@ -23,6 +23,20 @@ import java.util.concurrent.CompletableFuture;
 
 public class CommandSuggestions {
 
+    private static final List<String> EDIT_PROPERTIES = List.of(
+            "Species=",
+            "Form=",
+            "Levels=",
+            "Weight=",
+            "Group-Size=",
+            "Time=",
+            "Weather=",
+            "Location=",
+            "Blocks=",
+            "Season=",
+            "Fishing-Rods="
+    );
+
     public static CompletableFuture<Suggestions> suggestRegions (CommandContext<ServerCommandSource> context, SuggestionsBuilder builder) {
 
         return CommandSource.suggestMatching(RegionHandler.regionMap.keySet(), builder);
@@ -83,6 +97,47 @@ public class CommandSuggestions {
 
         });
         return CommandSource.suggestMatching(forms.stream().distinct().toList(), builder);
+
+    }
+
+    public static CompletableFuture<Suggestions> suggestEditProperties (CommandContext<ServerCommandSource> context, SuggestionsBuilder builder) {
+
+        String remaining = builder.getRemaining();
+        boolean quoted = false;
+        int lastSpace = -1;
+
+        for (int i = 0; i < remaining.length(); i++) {
+
+            char character = remaining.charAt(i);
+
+            if (character == '"') {
+
+                quoted = !quoted;
+
+            } else if (Character.isWhitespace(character) && !quoted) {
+
+                lastSpace = i;
+
+            }
+
+        }
+        if (quoted) return builder.buildFuture();
+
+        String current = remaining.substring(lastSpace + 1);
+        if (current.contains("=")) return builder.buildFuture();
+
+        String previous = remaining.substring(0, lastSpace + 1);
+        String previousLower = previous.toLowerCase(Locale.ROOT);
+        SpawnType type = CommandArgumentResolver.getType(context);
+
+        List<String> properties = EDIT_PROPERTIES.stream()
+                .filter(property -> type == SpawnType.FISH || !property.equals("Fishing-Rods="))
+                .filter(property -> !previousLower.contains(property.toLowerCase(Locale.ROOT)))
+                .filter(property -> !property.equals("Fishing-Rods=") || !previousLower.contains("fishing-rod="))
+                .toList();
+
+        SuggestionsBuilder offset = builder.createOffset(builder.getStart() + lastSpace + 1);
+        return CommandSource.suggestMatching(properties, offset);
 
     }
 

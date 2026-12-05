@@ -1,4 +1,5 @@
 package com.lypaka.spawnmanager.Commands;
+
 import com.lypaka.areamanager.Areas.Area;
 import com.lypaka.areamanager.Regions.RegionHandler;
 import com.lypaka.lypakautils.Handlers.FancyTextHandler;
@@ -15,18 +16,41 @@ public class CommandExecutors {
     public static int reload (CommandContext<ServerCommandSource> context) {
 
         if (!validate(context)) return 0;
-        return ReloadSpawnsCommand.reload(context.getSource(), CommandArgumentResolver.getRegionName(context), CommandArgumentResolver.getArea(context), CommandArgumentResolver.getType(context));
+        return ReloadSpawnsCommand.reload(
+                context.getSource(),
+                CommandArgumentResolver.getRegionName(context),
+                CommandArgumentResolver.getArea(context),
+                CommandArgumentResolver.getType(context)
+        );
 
     }
 
     public static int reloadFile (CommandContext<ServerCommandSource> context) {
 
         if (!validate(context)) return 0;
-        return ReloadSpawnsCommand.reloadFile(context.getSource(), CommandArgumentResolver.getRegionName(context), CommandArgumentResolver.getArea(context), CommandArgumentResolver.getType(context), StringArgumentType.getString(context, "file"));
+        return ReloadSpawnsCommand.reloadFile(
+                context.getSource(),
+                CommandArgumentResolver.getRegionName(context),
+                CommandArgumentResolver.getArea(context),
+                CommandArgumentResolver.getType(context),
+                StringArgumentType.getString(context, "file")
+        );
 
     }
 
     public static int add (CommandContext<ServerCommandSource> context) {
+
+        return executeAdd(context, null);
+
+    }
+
+    public static int addWithFilename (CommandContext<ServerCommandSource> context) {
+
+        return executeAdd(context, StringArgumentType.getString(context, "filename"));
+
+    }
+
+    private static int executeAdd (CommandContext<ServerCommandSource> context, String filename) {
 
         if (!validate(context)) return 0;
         return AddSpawnCommand.add(
@@ -37,7 +61,22 @@ public class CommandExecutors {
                 StringArgumentType.getString(context, "pokemon"),
                 StringArgumentType.getString(context, "form"),
                 StringArgumentType.getString(context, "levels"),
-                DoubleArgumentType.getDouble(context, "weight")
+                DoubleArgumentType.getDouble(context, "weight"),
+                filename
+        );
+
+    }
+
+    public static int edit (CommandContext<ServerCommandSource> context) {
+
+        if (!validate(context)) return 0;
+        return EditSpawnCommand.edit(
+                context.getSource(),
+                CommandArgumentResolver.getRegionName(context),
+                CommandArgumentResolver.getArea(context),
+                CommandArgumentResolver.getType(context),
+                StringArgumentType.getString(context, "file"),
+                StringArgumentType.getString(context, "edits")
         );
 
     }
@@ -67,7 +106,6 @@ public class CommandExecutors {
             return false;
 
         }
-
         if (!SpawnRegistry.hasSpawner(area, type)) {
 
             source.sendError(FancyTextHandler.getFormattedText("&cThis spawner is not registered in " + area.getName() + "!"));
