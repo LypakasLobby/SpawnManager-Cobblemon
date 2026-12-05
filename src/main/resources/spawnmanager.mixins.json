@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "package": "com.lypaka.spawnmanager.Mixins",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "FishingBobberMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
