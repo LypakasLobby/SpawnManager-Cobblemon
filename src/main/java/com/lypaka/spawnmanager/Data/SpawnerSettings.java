@@ -15,8 +15,6 @@ public record SpawnerSettings (
         int spawnRadius,
         int stepsBetweenAttempts,
         int secondsBetweenAttempts,
-        boolean requireMove,
-        boolean useDialogue,
         List<String> blockIDs,
         Map<String, String> messages
 

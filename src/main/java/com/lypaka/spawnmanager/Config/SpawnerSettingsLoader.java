@@ -36,8 +36,6 @@ public class SpawnerSettingsLoader {
                 bcm.getConfigNode(0, "Spawn-Radius").getInt(),
                 Math.max(1, bcm.getConfigNode(0, "Steps-Between-Attempts").getInt(5)),
                 Math.max(1, bcm.getConfigNode(0, "Seconds-Between-Attempts").getInt(10)),
-                bcm.getConfigNode(0, "Require-Move").getBoolean(false),
-                bcm.getConfigNode(0, "Use-Dialogue").getBoolean(false),
                 bcm.getConfigNode(0, "Block-IDs").getList(TypeToken.of(String.class)),
                 bcm.getConfigNode(0, "Messages").getValue(new TypeToken<Map<String, String>>() {})
         );
