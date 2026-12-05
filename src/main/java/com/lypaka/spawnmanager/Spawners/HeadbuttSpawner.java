@@ -1,848 +1,210 @@
 package com.lypaka.spawnmanager.Spawners;
 
-import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.lypaka.areamanager.Areas.Area;
+import com.lypaka.areamanager.Areas.AreaHandler;
+import com.lypaka.spawnmanager.Data.SpawnContext;
+import com.lypaka.spawnmanager.Data.SpawnType;
+import com.lypaka.spawnmanager.Data.SpawnerData;
+import com.lypaka.spawnmanager.Data.SpawnerSettings;
+import com.lypaka.spawnmanager.Factories.SpawnContextFactory;
+import com.lypaka.spawnmanager.Handlers.AutoBattleHandler;
+import com.lypaka.spawnmanager.Handlers.SpawnDialogueHandler;
+import com.lypaka.spawnmanager.Handlers.SpawnHandler;
+import com.lypaka.spawnmanager.Registries.SpawnRegistry;
+import com.lypaka.spawnmanager.Resolvers.PartyMoveResolver;
+import com.lypaka.spawnmanager.Trackers.InteractionCooldownTracker;
+import net.minecraft.registry.Registries;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.text.Text;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
 
-import java.util.*;
+import java.util.List;
 
 public class HeadbuttSpawner {
 
-    public static List<UUID> spawnedPokemonUUIDs = new ArrayList<>();
-    public static Map<Area, Map<UUID, List<PokemonEntity>>> pokemonSpawnedMap = new HashMap<>();
+    public static boolean attemptSpawn (ServerPlayerEntity player, BlockPos position) {
 
-    // TODO Come back and completely redesign this somehow.
+        ServerWorld world = player.getServerWorld();
 
-    /*
-    @SubscribeEvent
-    public void onPokeBallHit (PokeBallImpactEvent event) {
+        Area area = getArea(world, position);
 
-        UUID uuid = event.getPokeBall().getOwnerId();
-        if (!JoinListener.playerMap.containsKey(uuid)) return;
-        ServerPlayerEntity player = JoinListener.playerMap.get(uuid);
-        int x = player.getPosition().getX();
-        int y = player.getPosition().getY();
-        int z = player.getPosition().getZ();
-        World world = player.world;
-        List<Area> areas = AreaHandler.getSortedAreas(x, y, z, world);
-        if (areas.size() == 0) return;
+        if (area == null) return false;
 
-        String time = "Night";
-        List<WorldTime> times = WorldTime.getCurrent(world);
-        for (WorldTime t : times) {
+        SpawnerData spawner = SpawnRegistry.get(area, SpawnType.HEADBUTT);
 
-            if (t.name().contains("DAY") || t.name().contains("DAWN") || t.name().contains("MORNING") || t.name().contains("AFTERNOON")) {
+        if (spawner == null || spawner.spawns().isEmpty()) return false;
 
-                time = "Day";
-                break;
+        SpawnerSettings settings = spawner.settings();
 
-            }
+        if (settings.spawnAttemptChance() <= 0.0) return false;
+        if (!isValidBlock(world, position, settings)) return false;
+
+        if (SpawnDialogueHandler.hasDialogue(player)) return true;
+
+        if (!InteractionCooldownTracker.canInteract(player, SpawnType.HEADBUTT)) {
+
+            return true;
 
         }
-        String weather = "Clear";
-        if (world.isRaining()) {
 
-            weather = "Rain";
+        if (settings.autoBattle() && !AutoBattleHandler.canBattle(player)) return true;
 
-        } else if (world.isThundering()) {
+        Pokemon pokemon = PartyMoveResolver.resolve(player, "headbutt");
 
-            weather = "Storm";
+        if (settings.requireMove() && pokemon == null) {
 
-        }
-        UUID pokemonUUID = event.getPokeBall().getPokeUUID();
-        PlayerPartyStorage party = StorageProxy.getParty(player);
-        Pokemon toSendOut = null;
-        Pokemon firstPokemon = null;
-        for (int i = 0; i < 6; i++) {
+            showMessage(
+                    player,
+                    settings,
+                    getMessage(settings, "No-Pokemon", "None of your Pokémon can use Headbutt."),
+                    () -> {}
+            );
 
-            Pokemon pokemon = party.get(i);
-            if (pokemon != null) {
-
-                firstPokemon = pokemon;
-                if (pokemon.getUUID().toString().equalsIgnoreCase(pokemonUUID.toString())) {
-
-                    toSendOut = pokemon;
-                    break;
-
-                }
-
-            }
+            return true;
 
         }
-        if (toSendOut == null) return; // This should never happen but :shrug:
-        double modifier = 1.0;
-        if (ArenaTrap.applies(firstPokemon) || Illuminate.applies(firstPokemon) || NoGuard.applies(firstPokemon)) {
 
-            modifier = 2.0;
+        if (!settings.useDialogue()) {
 
-        } else if (Infiltrator.applies(firstPokemon) || QuickFeet.applies(firstPokemon) || Stench.applies(firstPokemon) || WhiteSmoke.applies(firstPokemon)) {
-
-            modifier = 0.5;
+            execute(player, world, position);
+            return true;
 
         }
-        if (event.getBlockHit().isPresent()) {
 
-            if (event.getPokeBall() instanceof OccupiedPokeBallEntity) {
+        SpawnDialogueHandler.confirm(
+                player,
+                List.of(
+                        getMessage(settings, "Prompt", "This tree looks like it could be shaken."),
+                        getMessage(settings, "Question", "Would you like to use Headbutt?")
+                ),
+                getMessage(settings, "Yes", "Yes"),
+                getMessage(settings, "No", "No"),
+                () -> execute(player, world, position)
+        );
 
-                Material blockMaterial = event.getBlockHit().get().getMaterial();
-                String blockID = event.getBlockHit().get().getBlock().getRegistryName().toString();
+        return true;
 
-                // Headbutt spawner
-                if (blockMaterial == Material.WOOD) {
+    }
 
-                    for (int i = 0; i < areas.size(); i++) {
+    private static void execute (ServerPlayerEntity player, ServerWorld world, BlockPos position) {
 
-                        Area currentArea = areas.get(i);
-                        SpawnArea spawnArea = SpawnAreaHandler.areaMap.get(currentArea);
-                        if (spawnArea.getHeadbuttSpawnerSettings().doesUsePixelmonsSystem()) continue;
-                        if (spawnArea.getHeadbuttSpawnerSettings().getCooldown() > 0) {
+        if (player.getServerWorld() != world) return;
+        if (!player.isAlive() || player.isSpectator()) return;
+        if (player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(position)) > 36.0) return;
 
-                            LocalDateTime now = LocalDateTime.now();
-                            if (toSendOut.getPersistentData().contains("HeadbuttCooldown")) {
+        Area area = getArea(world, position);
 
-                                String cooldownTimer = toSendOut.getPersistentData().get("HeadbuttCooldown").getString();
-                                LocalDateTime expires = LocalDateTime.parse(cooldownTimer);
-                                if (!expires.isAfter(now)) continue;
+        if (area == null) return;
 
-                            }
+        SpawnerData spawner = SpawnRegistry.get(area, SpawnType.HEADBUTT);
 
-                            String timeExpires = now.plusSeconds(spawnArea.getHeadbuttSpawnerSettings().getCooldown()).toString();
-                            toSendOut.getPersistentData().putString("HeadbuttCooldown", timeExpires);
+        if (spawner == null || spawner.spawns().isEmpty()) return;
 
-                        }
-                        if (spawnArea.getHeadbuttSpawnerSettings().doesRequireMove()) {
+        SpawnerSettings settings = spawner.settings();
 
-                            boolean hasAttack = false;
-                            for (Attack a : toSendOut.getMoveset().attacks) {
+        if (settings.spawnAttemptChance() <= 0.0) return;
+        if (!isValidBlock(world, position, settings)) return;
+        if (!InteractionCooldownTracker.canInteract(player, SpawnType.HEADBUTT)) return;
+        if (settings.autoBattle() && !AutoBattleHandler.canBattle(player)) return;
 
-                                if (a == null) continue;
-                                if (a.getActualMove().getAttackName().contains("Headbutt")) {
+        Pokemon pokemon = PartyMoveResolver.resolve(player, "headbutt");
 
-                                    hasAttack = true;
-                                    break;
+        if (settings.requireMove() && pokemon == null) return;
 
-                                }
+        InteractionCooldownTracker.setCooldown(
+                player,
+                SpawnType.HEADBUTT,
+                settings.secondsBetweenAttempts()
+        );
 
-                            }
-                            if (!hasAttack) return;
+        String message;
 
-                        }
+        if (pokemon != null) {
 
-                        AreaSpawns spawns = SpawnAreaHandler.areaSpawnMap.get(spawnArea);
-                        if (spawns.getHeadbuttSpawns().size() > 0) {
-
-                            Map<PokemonSpawn, Double> pokemonMap = PokemonSpawnBuilder.buildHeadbuttSpawns(time, weather, blockID, spawns, modifier);
-                            Map<Pokemon, PokemonSpawn> mapForHustle = new HashMap<>();
-
-                            for (Map.Entry<PokemonSpawn, Double> pEntry : pokemonMap.entrySet()) {
-
-                                if (RandomHelper.getRandomChance(pEntry.getValue())) {
-
-                                    Pokemon poke = PokemonSpawnBuilder.buildPokemonFromPokemonSpawn(pEntry.getKey());
-                                    mapForHustle.put(poke, pEntry.getKey());
-                                    if (Intimidate.applies(firstPokemon) || KeenEye.applies(firstPokemon)) {
-
-                                        poke = Intimidate.tryIntimidate(poke, firstPokemon);
-                                        if (poke == null) continue;
-
-                                    }
-                                    if (FlashFire.applies(firstPokemon)) {
-
-                                        poke = FlashFire.tryFlashFire(poke, pokemonMap);
-
-                                    } else if (Harvest.applies(firstPokemon)) {
-
-                                        poke = Harvest.tryHarvest(poke, pokemonMap);
-
-                                    } else if (LightningRod.applies(firstPokemon) || Static.applies(firstPokemon)) {
-
-                                        poke = LightningRod.tryLightningRod(poke, pokemonMap);
-
-                                    } else if (MagnetPull.applies(firstPokemon)) {
-
-                                        poke = MagnetPull.tryMagnetPull(poke, pokemonMap);
-
-                                    } else if (StormDrain.applies(firstPokemon)) {
-
-                                        poke = StormDrain.tryStormDrain(poke, pokemonMap);
-
-                                    }
-
-                                    if (CuteCharm.applies(firstPokemon)) {
-
-                                        CuteCharm.tryApplyCuteCharmEffect(poke, firstPokemon);
-
-                                    } else if (Synchronize.applies(firstPokemon)) {
-
-                                        Synchronize.applySynchronize(poke, firstPokemon);
-
-                                    }
-
-                                    int level = poke.getPokemonLevel();
-                                    if (Hustle.applies(firstPokemon) || Pressure.applies(firstPokemon) || VitalSpirit.applies(firstPokemon)) {
-
-                                        level = Hustle.tryHustle(level, mapForHustle.get(poke));
-
-                                    }
-                                    poke.setLevel(level);
-                                    poke.setLevelNum(level);
-
-                                    HeldItemUtils.tryApplyHeldItem(poke, firstPokemon);
-
-                                    AreaHeadbuttSpawnEvent spawnEvent = new AreaHeadbuttSpawnEvent(player, currentArea, toSendOut, event.getBlockPosHit().get(), poke);
-                                    MinecraftForge.EVENT_BUS.post(spawnEvent);
-                                    if (!spawnEvent.isCanceled()) {
-
-                                        if (spawnEvent.getToSpawn() != null) {
-
-                                            // we're just gonna spawn the Pokemon on the player to avoid having to do RNGs and maths and shit
-                                            PixelmonEntity pixelmon = spawnEvent.getToSpawn().getOrCreatePixelmon(world, x, y, z);
-                                            if (ModList.get().isLoaded("hostilepokemon")) {
-
-                                                HostileManager.tryHostile(mapForHustle.get(poke), pixelmon, player);
-
-                                            }
-                                            if (!pixelmon.getPersistentData().contains("IsHostile")) {
-
-                                                if (ModList.get().isLoaded("totempokemon")) {
-
-                                                    TotemManager.tryTotem(mapForHustle.get(poke), pixelmon, player);
-
-                                                } else {
-
-                                                    if (ModList.get().isLoaded("titanpokemon")) {
-
-                                                        TitanManager.tryTitan(mapForHustle.get(poke), pixelmon, player);
-
-                                                    }
-
-                                                }
-
-                                            }
-                                            player.world.getServer().deferTask(() -> {
-
-                                                player.world.addEntity(pixelmon);
-
-                                            });
-                                            if (spawnArea.getHeadbuttSpawnerSettings().doesRequireMove()) {
-
-                                                if (spawnArea.getHeadbuttSpawnerSettings().doesReducePP()) {
-
-                                                    int index = -1;
-                                                    for (Attack a : toSendOut.getMoveset().attacks) {
-
-                                                        index++;
-                                                        if (a == null) continue;
-                                                        if (a.getActualMove().getAttackName().equalsIgnoreCase("Headbutt")) {
-
-                                                            if (toSendOut.getMoveset().get(index).pp >= 1) {
-
-                                                                toSendOut.getMoveset().get(index).pp = toSendOut.getMoveset().get(index).pp - 1;
-                                                                break;
-
-                                                            } else {
-
-                                                                return;
-
-                                                            }
-
-                                                        }
-
-                                                    }
-
-                                                }
-
-                                            }
-                                            if (spawnArea.getHeadbuttSpawnerSettings().getAutoBattleChance() > 0) {
-
-                                                if (RandomHelper.getRandomChance(spawnArea.getHeadbuttSpawnerSettings().getAutoBattleChance())) {
-
-                                                    if (BattleRegistry.getBattle(player) == null) {
-
-                                                        WildPixelmonParticipant wpp = new WildPixelmonParticipant(pixelmon);
-                                                        PlayerParticipant pp = new PlayerParticipant(player, StorageProxy.getParty(player).getTeam(), 1);
-                                                        BattleRegistry.startBattle(new BattleParticipant[]{wpp}, new BattleParticipant[]{pp}, new BattleRules());
-
-                                                    }
-
-                                                }
-
-                                            }
-                                            if (spawnArea.getHeadbuttSpawnerSettings().doesDespawnAfterBattle()) {
-
-                                                spawnedPokemonUUIDs.add(pixelmon.getUniqueID());
-
-                                            } else {
-
-                                                if (spawnArea.getHeadbuttSpawnerSettings().getDespawnTimer() > 0) {
-
-                                                    pixelmon.despawnCounter = spawnArea.getHeadbuttSpawnerSettings().getDespawnTimer();
-
-                                                }
-
-                                            }
-                                            if (spawnArea.getHeadbuttSpawnerSettings().doesClearSpawns()) {
-
-                                                Map<UUID, List<PixelmonEntity>> spawnedMap = new HashMap<>();
-                                                if (pokemonSpawnedMap.containsKey(currentArea)) {
-
-                                                    spawnedMap = pokemonSpawnedMap.get(currentArea);
-
-                                                }
-                                                List<PixelmonEntity> spawnedPokemon = new ArrayList<>();
-                                                if (spawnedMap.containsKey(player.getUniqueID())) {
-
-                                                    spawnedPokemon = spawnedMap.get(player.getUniqueID());
-
-                                                }
-
-                                                spawnedPokemon.add(pixelmon);
-                                                spawnedMap.put(player.getUniqueID(), spawnedPokemon);
-                                                pokemonSpawnedMap.put(currentArea, spawnedMap);
-
-                                            }
-                                            break;
-
-                                        }
-
-                                    }
-
-                                }
-
-                            }
-
-                        }
-
-                    }
-
-                }
-
-            }
+            message = getMessage(settings, "Used-Move", "%pokemon% used Headbutt!")
+                    .replace("%pokemon%", pokemon.getDisplayName(false).getString());
 
         } else {
 
-            if (event.getEntityHit().isPresent()) {
-
-                if (event.getPokeBall() instanceof OccupiedPokeBallEntity) {
-
-                    Entity hitEntity = event.getEntityHit().get();
-                    if (hitEntity instanceof StatueEntity) {
-
-                        StatueEntity statue = (StatueEntity) hitEntity;
-                        String species = statue.getSpecies().getName();
-                        String entityID = "pixelmon:" + species.toLowerCase();
-                        for (int i = 0; i < areas.size(); i++) {
-
-                            Area currentArea = areas.get(i);
-                            SpawnArea spawnArea = SpawnAreaHandler.areaMap.get(currentArea);
-                            if (spawnArea.getHeadbuttSpawnerSettings().doesUsePixelmonsSystem()) continue;
-                            if (!spawnArea.getHeadbuttSpawnerSettings().getCustomHeadbuttTreeIDs().contains(entityID)) continue;
-                            if (spawnArea.getHeadbuttSpawnerSettings().getCooldown() > 0) {
-
-                                LocalDateTime now = LocalDateTime.now();
-                                if (toSendOut.getPersistentData().contains("HeadbuttCooldown")) {
-
-                                    String cooldownTimer = toSendOut.getPersistentData().get("HeadbuttCooldown").getString();
-                                    LocalDateTime expires = LocalDateTime.parse(cooldownTimer);
-                                    if (!expires.isAfter(now)) continue;
-
-                                }
-
-                                String timeExpires = now.plusSeconds(spawnArea.getHeadbuttSpawnerSettings().getCooldown()).toString();
-                                toSendOut.getPersistentData().putString("HeadbuttCooldown", timeExpires);
-
-                            }
-                            if (spawnArea.getHeadbuttSpawnerSettings().doesRequireMove()) {
-
-                                boolean hasAttack = false;
-                                for (Attack a : toSendOut.getMoveset().attacks) {
-
-                                    if (a == null) continue;
-                                    if (a.getActualMove().getAttackName().contains("Headbutt")) {
-
-                                        hasAttack = true;
-                                        break;
-
-                                    }
-
-                                }
-                                if (!hasAttack) return;
-
-                            }
-
-                            AreaSpawns spawns = SpawnAreaHandler.areaSpawnMap.get(spawnArea);
-                            if (spawns.getHeadbuttSpawns().size() > 0) {
-
-                                Map<PokemonSpawn, Double> pokemonMap = PokemonSpawnBuilder.buildHeadbuttSpawns(time, weather, entityID, spawns, modifier);
-                                Map<Pokemon, PokemonSpawn> mapForHustle = new HashMap<>();
-
-                                for (Map.Entry<PokemonSpawn, Double> pEntry : pokemonMap.entrySet()) {
-
-                                    if (RandomHelper.getRandomChance(pEntry.getValue())) {
-
-                                        Pokemon poke = PokemonSpawnBuilder.buildPokemonFromPokemonSpawn(pEntry.getKey());
-                                        mapForHustle.put(poke, pEntry.getKey());
-                                        if (Intimidate.applies(firstPokemon) || KeenEye.applies(firstPokemon)) {
-
-                                            poke = Intimidate.tryIntimidate(poke, firstPokemon);
-                                            if (poke == null) continue;
-
-                                        }
-                                        if (FlashFire.applies(firstPokemon)) {
-
-                                            poke = FlashFire.tryFlashFire(poke, pokemonMap);
-
-                                        } else if (Harvest.applies(firstPokemon)) {
-
-                                            poke = Harvest.tryHarvest(poke, pokemonMap);
-
-                                        } else if (LightningRod.applies(firstPokemon) || Static.applies(firstPokemon)) {
-
-                                            poke = LightningRod.tryLightningRod(poke, pokemonMap);
-
-                                        } else if (MagnetPull.applies(firstPokemon)) {
-
-                                            poke = MagnetPull.tryMagnetPull(poke, pokemonMap);
-
-                                        } else if (StormDrain.applies(firstPokemon)) {
-
-                                            poke = StormDrain.tryStormDrain(poke, pokemonMap);
-
-                                        }
-
-                                        if (CuteCharm.applies(firstPokemon)) {
-
-                                            CuteCharm.tryApplyCuteCharmEffect(poke, firstPokemon);
-
-                                        } else if (Synchronize.applies(firstPokemon)) {
-
-                                            Synchronize.applySynchronize(poke, firstPokemon);
-
-                                        }
-
-                                        int level = poke.getPokemonLevel();
-                                        if (Hustle.applies(firstPokemon) || Pressure.applies(firstPokemon) || VitalSpirit.applies(firstPokemon)) {
-
-                                            level = Hustle.tryHustle(level, mapForHustle.get(poke));
-
-                                        }
-                                        poke.setLevel(level);
-                                        poke.setLevelNum(level);
-
-                                        HeldItemUtils.tryApplyHeldItem(poke, firstPokemon);
-
-                                        AreaHeadbuttSpawnEvent spawnEvent = new AreaHeadbuttSpawnEvent(player, currentArea, toSendOut, event.getBlockPosHit().get(), poke);
-                                        MinecraftForge.EVENT_BUS.post(spawnEvent);
-                                        if (!spawnEvent.isCanceled()) {
-
-                                            if (spawnEvent.getToSpawn() != null) {
-
-                                                // we're just gonna spawn the Pokemon on the player to avoid having to do RNGs and maths and shit
-                                                PixelmonEntity pixelmon = spawnEvent.getToSpawn().getOrCreatePixelmon(world, x, y, z);
-                                                if (ModList.get().isLoaded("hostilepokemon")) {
-
-                                                    HostileManager.tryHostile(mapForHustle.get(poke), pixelmon, player);
-
-                                                }
-                                                if (!pixelmon.getPersistentData().contains("IsHostile")) {
-
-                                                    if (ModList.get().isLoaded("totempokemon")) {
-
-                                                        TotemManager.tryTotem(mapForHustle.get(poke), pixelmon, player);
-
-                                                    } else {
-
-                                                        if (ModList.get().isLoaded("titanpokemon")) {
-
-                                                            TitanManager.tryTitan(mapForHustle.get(poke), pixelmon, player);
-
-                                                        }
-
-                                                    }
-
-                                                }
-                                                player.world.getServer().deferTask(() -> {
-
-                                                    player.world.addEntity(pixelmon);
-
-                                                });
-                                                if (spawnArea.getHeadbuttSpawnerSettings().doesRequireMove()) {
-
-                                                    if (spawnArea.getHeadbuttSpawnerSettings().doesReducePP()) {
-
-                                                        int index = -1;
-                                                        for (Attack a : toSendOut.getMoveset().attacks) {
-
-                                                            index++;
-                                                            if (a == null) continue;
-                                                            if (a.getActualMove().getAttackName().equalsIgnoreCase("Headbutt")) {
-
-                                                                if (toSendOut.getMoveset().get(index).pp >= 1) {
-
-                                                                    toSendOut.getMoveset().get(index).pp = toSendOut.getMoveset().get(index).pp - 1;
-                                                                    break;
-
-                                                                } else {
-
-                                                                    return;
-
-                                                                }
-
-                                                            }
-
-                                                        }
-
-                                                    }
-
-                                                }
-                                                if (spawnArea.getHeadbuttSpawnerSettings().getAutoBattleChance() > 0) {
-
-                                                    if (RandomHelper.getRandomChance(spawnArea.getHeadbuttSpawnerSettings().getAutoBattleChance())) {
-
-                                                        if (BattleRegistry.getBattle(player) == null) {
-
-                                                            WildPixelmonParticipant wpp = new WildPixelmonParticipant(pixelmon);
-                                                            PlayerParticipant pp = new PlayerParticipant(player, StorageProxy.getParty(player).getTeam(), 1);
-                                                            BattleRegistry.startBattle(new BattleParticipant[]{wpp}, new BattleParticipant[]{pp}, new BattleRules());
-
-                                                        }
-
-                                                    }
-
-                                                }
-                                                if (spawnArea.getHeadbuttSpawnerSettings().doesDespawnAfterBattle()) {
-
-                                                    spawnedPokemonUUIDs.add(pixelmon.getUniqueID());
-
-                                                } else {
-
-                                                    if (spawnArea.getHeadbuttSpawnerSettings().getDespawnTimer() > 0) {
-
-                                                        pixelmon.despawnCounter = spawnArea.getHeadbuttSpawnerSettings().getDespawnTimer();
-
-                                                    }
-
-                                                }
-                                                if (spawnArea.getHeadbuttSpawnerSettings().doesClearSpawns()) {
-
-                                                    Map<UUID, List<PixelmonEntity>> spawnedMap = new HashMap<>();
-                                                    if (pokemonSpawnedMap.containsKey(currentArea)) {
-
-                                                        spawnedMap = pokemonSpawnedMap.get(currentArea);
-
-                                                    }
-                                                    List<PixelmonEntity> spawnedPokemon = new ArrayList<>();
-                                                    if (spawnedMap.containsKey(player.getUniqueID())) {
-
-                                                        spawnedPokemon = spawnedMap.get(player.getUniqueID());
-
-                                                    }
-
-                                                    spawnedPokemon.add(pixelmon);
-                                                    spawnedMap.put(player.getUniqueID(), spawnedPokemon);
-                                                    pokemonSpawnedMap.put(currentArea, spawnedMap);
-
-                                                }
-                                                break;
-
-                                            }
-
-                                        }
-
-                                    }
-
-                                }
-
-                            }
-
-                        }
-
-                    }
-
-                }
-
-            }
+            message = getMessage(settings, "Used-Without-Pokemon", "You shook the tree!");
+
+        }
+
+        player.sendMessage(Text.literal(message), false);
+
+        SpawnContext context = SpawnContextFactory.create(
+                player,
+                world,
+                position,
+                area,
+                SpawnType.HEADBUTT
+        );
+
+        if (SpawnHandler.attemptSpawn(context).isEmpty()) {
+
+            showMessage(
+                    player,
+                    settings,
+                    getMessage(settings, "No-Encounter", "Nothing happened..."),
+                    () -> {}
+            );
 
         }
 
     }
 
-    @SubscribeEvent
-    public void onMoveskill (UseMoveSkillEvent event) {
+    private static Area getArea (ServerWorld world, BlockPos position) {
 
-        if (event.moveSkill.id.equalsIgnoreCase("headbutt")) {
+        List<Area> areas = AreaHandler.getSortedAreas(
+                position.getX(),
+                position.getY(),
+                position.getZ(),
+                world
+        );
 
-            ServerPlayerEntity player = (ServerPlayerEntity) event.pixelmon.getOwner();
-            if (player == null) return;
-            int x = event.pixelmon.getPosition().getX();
-            int y = event.pixelmon.getPosition().getY();
-            int z = event.pixelmon.getPosition().getZ();
-            World world = event.pixelmon.world;
+        return areas.isEmpty() ? null : areas.getFirst();
 
-            List<Area> areas = AreaHandler.getSortedAreas(x, y, z, world);
-            if (areas.size() == 0) return;
+    }
 
-            Pokemon pokemon = event.pixelmon.getPokemon();
-            String time = "Night";
-            List<WorldTime> times = WorldTime.getCurrent(world);
-            for (WorldTime t : times) {
+    private static boolean isValidBlock (ServerWorld world, BlockPos position, SpawnerSettings settings) {
 
-                if (t.name().contains("day") || t.name().contains("dawn") || t.name().contains("morning") || t.name().contains("afternoon")) {
+        String block = Registries.BLOCK.getId(
+                world.getBlockState(position).getBlock()
+        ).toString();
 
-                    time = "Day";
-                    break;
+        return settings.blockIDs().contains(block);
 
-                }
+    }
 
-            }
-            String weather = "Clear";
-            if (world.isRaining()) {
+    private static String getMessage (SpawnerSettings settings, String key, String fallback) {
 
-                weather = "Rain";
+        if (settings.messages() == null) return fallback;
 
-            } else if (world.isThundering()) {
+        return settings.messages().getOrDefault(key, fallback);
 
-                weather = "Storm";
+    }
 
-            }
+    private static void showMessage (ServerPlayerEntity player, SpawnerSettings settings, String message, Runnable action) {
 
-            Pokemon playersPokemon = null;
-            PlayerPartyStorage party = StorageProxy.getParty(player);
-            for (int i = 0; i < 6; i++) {
+        if (settings.useDialogue()) {
 
-                Pokemon p = party.get(i);
-                if (p != null) {
+            SpawnDialogueHandler.message(
+                    player,
+                    List.of(message),
+                    getMessage(settings, "Continue", "Continue"),
+                    action
+            );
 
-                    playersPokemon = p;
-                    break;
+        } else {
 
-                }
-
-            }
-            double modifier = 1.0;
-            if (ArenaTrap.applies(playersPokemon) || Illuminate.applies(playersPokemon) || NoGuard.applies(playersPokemon)) {
-
-                modifier = 2.0;
-
-            } else if (Infiltrator.applies(playersPokemon) || QuickFeet.applies(playersPokemon) || Stench.applies(playersPokemon) || WhiteSmoke.applies(playersPokemon)) {
-
-                modifier = 0.5;
-
-            }
-
-            for (int i = 0; i < areas.size(); i++) {
-
-                Area currentArea = areas.get(i);
-                SpawnArea spawnArea = SpawnAreaHandler.areaMap.get(currentArea);
-                if (!spawnArea.getHeadbuttSpawnerSettings().doesUsePixelmonsSystem()) continue;
-                if (spawnArea.getHeadbuttSpawnerSettings().doesRequireMove()) {
-
-                    boolean hasAttack = false;
-                    for (Attack a : pokemon.getMoveset().attacks) {
-
-                        if (a == null) continue;
-                        if (a.getActualMove().getAttackName().equalsIgnoreCase("Headbutt")) {
-
-                            hasAttack = true;
-                            break;
-
-                        }
-
-                    }
-                    if (!hasAttack) return;
-
-                }
-
-                AreaSpawns spawns = SpawnAreaHandler.areaSpawnMap.get(spawnArea);
-                if (spawns.getHeadbuttSpawns().size() > 0) {
-
-                    Map<PokemonSpawn, Double> pokemonMap = PokemonSpawnBuilder.buildHeadbuttSpawns(time, weather, "Any", spawns, modifier);
-                    Map<Pokemon, PokemonSpawn> mapForHustle = new HashMap<>();
-
-                    for (Map.Entry<PokemonSpawn, Double> pEntry : pokemonMap.entrySet()) {
-
-                        if (RandomHelper.getRandomChance(pEntry.getValue())) {
-
-                            Pokemon poke = PokemonSpawnBuilder.buildPokemonFromPokemonSpawn(pEntry.getKey());
-                            mapForHustle.put(poke, pEntry.getKey());
-                            if (Intimidate.applies(playersPokemon) || KeenEye.applies(playersPokemon)) {
-
-                                poke = Intimidate.tryIntimidate(poke, playersPokemon);
-                                if (poke == null) continue;
-
-                            }
-                            if (FlashFire.applies(playersPokemon)) {
-
-                                poke = FlashFire.tryFlashFire(poke, pokemonMap);
-
-                            } else if (Harvest.applies(playersPokemon)) {
-
-                                poke = Harvest.tryHarvest(poke, pokemonMap);
-
-                            } else if (LightningRod.applies(playersPokemon) || Static.applies(playersPokemon)) {
-
-                                poke = LightningRod.tryLightningRod(poke, pokemonMap);
-
-                            } else if (MagnetPull.applies(playersPokemon)) {
-
-                                poke = MagnetPull.tryMagnetPull(poke, pokemonMap);
-
-                            } else if (StormDrain.applies(playersPokemon)) {
-
-                                poke = StormDrain.tryStormDrain(poke, pokemonMap);
-
-                            }
-
-                            if (CuteCharm.applies(playersPokemon)) {
-
-                                CuteCharm.tryApplyCuteCharmEffect(poke, playersPokemon);
-
-                            } else if (Synchronize.applies(playersPokemon)) {
-
-                                Synchronize.applySynchronize(poke, playersPokemon);
-
-                            }
-
-                            int level = poke.getPokemonLevel();
-                            if (Hustle.applies(playersPokemon) || Pressure.applies(playersPokemon) || VitalSpirit.applies(playersPokemon)) {
-
-                                level = Hustle.tryHustle(level, mapForHustle.get(poke));
-
-                            }
-                            poke.setLevel(level);
-                            poke.setLevelNum(level);
-
-                            HeldItemUtils.tryApplyHeldItem(poke, playersPokemon);
-
-                            AreaHeadbuttSpawnEvent spawnEvent = new AreaHeadbuttSpawnEvent(player, currentArea, pokemon, event.pixelmon.getPosition(), poke);
-                            MinecraftForge.EVENT_BUS.post(spawnEvent);
-                            if (!spawnEvent.isCanceled()) {
-
-                                if (spawnEvent.getToSpawn() != null) {
-
-                                    // we're just gonna spawn the Pokemon on the player to avoid having to do RNGs and maths and shit
-                                    PixelmonEntity pixelmon = spawnEvent.getToSpawn().getOrCreatePixelmon(world, x, y, z);
-                                    if (ModList.get().isLoaded("hostilepokemon")) {
-
-                                        HostileManager.tryHostile(mapForHustle.get(poke), pixelmon, player);
-
-                                    }
-                                    if (!pixelmon.getPersistentData().contains("IsHostile")) {
-
-                                        if (ModList.get().isLoaded("totempokemon")) {
-
-                                            TotemManager.tryTotem(mapForHustle.get(poke), pixelmon, player);
-
-                                        } else {
-
-                                            if (ModList.get().isLoaded("titanpokemon")) {
-
-                                                TitanManager.tryTitan(mapForHustle.get(poke), pixelmon, player);
-
-                                            }
-
-                                        }
-
-                                    }
-                                    player.world.getServer().deferTask(() -> {
-
-                                        player.world.addEntity(pixelmon);
-
-                                    });
-                                    if (spawnArea.getHeadbuttSpawnerSettings().doesRequireMove()) {
-
-                                        if (spawnArea.getHeadbuttSpawnerSettings().doesReducePP()) {
-
-                                            int index = -1;
-                                            for (Attack a : pokemon.getMoveset().attacks) {
-
-                                                index++;
-                                                if (a == null) continue;
-                                                if (a.getActualMove().getAttackName().equalsIgnoreCase("Headbutt")) {
-
-                                                    if (pokemon.getMoveset().get(index).pp >= 1) {
-
-                                                        pokemon.getMoveset().get(index).pp = pokemon.getMoveset().get(index).pp - 1;
-                                                        break;
-
-                                                    } else {
-
-                                                        return;
-
-                                                    }
-
-                                                }
-
-                                            }
-
-                                        }
-
-                                    }
-                                    if (spawnArea.getHeadbuttSpawnerSettings().getAutoBattleChance() > 0) {
-
-                                        if (RandomHelper.getRandomChance(spawnArea.getHeadbuttSpawnerSettings().getAutoBattleChance())) {
-
-                                            if (BattleRegistry.getBattle(player) == null) {
-
-                                                WildPixelmonParticipant wpp = new WildPixelmonParticipant(pixelmon);
-                                                PlayerParticipant pp = new PlayerParticipant(player, StorageProxy.getParty(player).getTeam(), 1);
-                                                BattleRegistry.startBattle(new BattleParticipant[]{wpp}, new BattleParticipant[]{pp}, new BattleRules());
-
-                                            }
-
-                                        }
-
-                                    }
-                                    if (spawnArea.getHeadbuttSpawnerSettings().doesDespawnAfterBattle()) {
-
-                                        spawnedPokemonUUIDs.add(pixelmon.getUniqueID());
-
-                                    } else {
-
-                                        if (spawnArea.getHeadbuttSpawnerSettings().getDespawnTimer() > 0) {
-
-                                            pixelmon.despawnCounter = spawnArea.getHeadbuttSpawnerSettings().getDespawnTimer();
-
-                                        }
-
-                                    }
-                                    if (spawnArea.getHeadbuttSpawnerSettings().doesClearSpawns()) {
-
-                                        Map<UUID, List<PixelmonEntity>> spawnedMap = new HashMap<>();
-                                        if (pokemonSpawnedMap.containsKey(currentArea)) {
-
-                                            spawnedMap = pokemonSpawnedMap.get(currentArea);
-
-                                        }
-                                        List<PixelmonEntity> spawnedPokemon = new ArrayList<>();
-                                        if (spawnedMap.containsKey(player.getUniqueID())) {
-
-                                            spawnedPokemon = spawnedMap.get(player.getUniqueID());
-
-                                        }
-
-                                        spawnedPokemon.add(pixelmon);
-                                        spawnedMap.put(player.getUniqueID(), spawnedPokemon);
-                                        pokemonSpawnedMap.put(currentArea, spawnedMap);
-
-                                    }
-                                    break;
-
-                                }
-
-                            }
-
-                        }
-
-                    }
-
-                }
-
-            }
+            player.sendMessage(Text.literal(message), false);
+            action.run();
 
         }
 
     }
-
-     */
 
 }

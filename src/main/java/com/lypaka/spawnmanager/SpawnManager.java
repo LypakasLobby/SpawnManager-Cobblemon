@@ -1,13 +1,18 @@
 package com.lypaka.spawnmanager;
 
+import com.lypaka.areamanager.API.FinishedLoadingCallback;
 import com.lypaka.lypakautils.ConfigurationLoaders.BasicConfigManager;
 import com.lypaka.lypakautils.ConfigurationLoaders.ConfigUtils;
 import com.lypaka.shadow.configurate.objectmapping.ObjectMappingException;
+import com.lypaka.spawnmanager.Abilities.ExternalAbilityHandler;
 import com.lypaka.spawnmanager.Commands.SpawnManagerCommand;
-import com.lypaka.spawnmanager.Listeners.ServerStartedListener;
-import com.lypaka.spawnmanager.Utils.HeldItemUtils;
+import com.lypaka.spawnmanager.Config.ConfigGetters;
+import com.lypaka.spawnmanager.Listeners.*;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -28,22 +33,32 @@ public class SpawnManager implements ModInitializer {
     public void onInitialize() {
 
         Path dir = ConfigUtils.checkDir(Paths.get("./config/spawnmanager"));
-        String[] files = new String[]{"heldItems.conf", "guiSettings.conf", "spawnmanager.conf"};
+        String[] files = new String[]{"heldItems.conf", "guiSettings.conf"};
         configManager = new BasicConfigManager(files, dir, SpawnManager.class, MOD_NAME, MOD_ID, logger);
         configManager.init();
         try {
 
             ConfigGetters.load();
-            HeldItemUtils.load();
 
         } catch (ObjectMappingException e) {
 
             throw new RuntimeException(e);
 
         }
-
+        ExternalAbilityHandler.init();
+        FinishedLoadingCallback.EVENT.register(new AreaManagerListener());
+        ServerPlayConnectionEvents.DISCONNECT.register(new DisconnectListener());
+        ServerLifecycleEvents.SERVER_STOPPED.register(new ServerStoppedListener());
         ServerLifecycleEvents.SERVER_STARTED.register(new ServerStartedListener());
-        SpawnManagerCommand.register();
+        ServerTickEvents.END_SERVER_TICK.register(new ServerTickListener());
+
+        CommandRegistrationCallback.EVENT.register(
+                (dispatcher, registryAccess, environment) -> {
+
+                    SpawnManagerCommand.register(dispatcher);
+
+                }
+        );
 
     }
 

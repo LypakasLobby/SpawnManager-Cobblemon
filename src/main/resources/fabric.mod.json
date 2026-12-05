@@ -16,8 +16,13 @@
   },
   "depends": {
     "fabricloader": ">=${loader_version}",
-    "fabric": "*",
-    "minecraft": "${minecraft_version}",
-    "areamanager": ">=1.2.0"
-  }
+    "fabric-api": "*",
+    "minecraft": "${minecraft_version}"
+  },
+  "suggests": {
+    "deskribe": "*"
+  },
+  "mixins": [
+    "spawnmanager.mixins.json"
+  ]
 }

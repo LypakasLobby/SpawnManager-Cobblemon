@@ -1,221 +1,61 @@
 package com.lypaka.spawnmanager.Spawners;
 
-import com.cobblemon.mod.common.Cobblemon;
-import com.cobblemon.mod.common.CobblemonEntities;
-import com.cobblemon.mod.common.api.storage.party.PlayerPartyStore;
-import com.cobblemon.mod.common.battles.BattleBuilder;
-import com.cobblemon.mod.common.battles.BattleRegistry;
-import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
-import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.lypaka.areamanager.Areas.Area;
-import com.lypaka.areamanager.Areas.AreaHandler;
-import com.lypaka.areamanager.Regions.RegionHandler;
-import com.lypaka.lypakautils.API.PlayerWaterMovementCallback;
-import com.lypaka.lypakautils.Handlers.FancyTextHandler;
-import com.lypaka.lypakautils.Handlers.RandomHandler;
-import com.lypaka.lypakautils.Handlers.WorldTimeHandler;
-import com.lypaka.spawnmanager.Listeners.TickListener;
-import com.lypaka.spawnmanager.SpawnAreas.SpawnArea;
-import com.lypaka.spawnmanager.SpawnAreas.SpawnAreaHandler;
-import com.lypaka.spawnmanager.SpawnAreas.Spawns.AreaSpawns;
-import com.lypaka.spawnmanager.SpawnAreas.Spawns.PokemonSpawn;
-import com.lypaka.spawnmanager.SpawnAreas.Spawns.SurfSpawn;
-import com.lypaka.spawnmanager.SpawnManager;
-import com.lypaka.spawnmanager.Utils.BattleUtils;
-import com.lypaka.spawnmanager.Utils.ExternalAbilities.*;
-import com.lypaka.spawnmanager.Utils.HeldItemUtils;
-import com.lypaka.spawnmanager.Utils.MiscUtils;
-import com.lypaka.spawnmanager.Utils.PokemonSpawnBuilder;
-import com.lypaka.spawnmanager.Utils.SpawnerUtils.GeneratedSpawn;
-import com.lypaka.spawnmanager.Utils.SpawnerUtils.SpawnGenerator;
-import kotlin.Unit;
-import net.minecraft.block.BlockState;
+import com.lypaka.spawnmanager.Data.SpawnContext;
+import com.lypaka.spawnmanager.Data.SpawnType;
+import com.lypaka.spawnmanager.Data.SpawnerData;
+import com.lypaka.spawnmanager.Data.SpawnerSettings;
+import com.lypaka.spawnmanager.Factories.SpawnContextFactory;
+import com.lypaka.spawnmanager.Handlers.SpawnHandler;
+import com.lypaka.spawnmanager.Registries.SpawnRegistry;
+import com.lypaka.spawnmanager.Trackers.SpawnStepTracker;
 import net.minecraft.registry.Registries;
+import net.minecraft.registry.tag.FluidTags;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
 
-import java.util.*;
-import java.util.concurrent.atomic.AtomicInteger;
+public class SurfSpawner {
 
-public class SurfSpawner implements PlayerWaterMovementCallback {
+    public static void attemptSpawn (ServerPlayerEntity player, Area area, BlockPos position, int stepsTaken) {
 
-    public static List<UUID> spawnedPokemonUUIDs = new ArrayList<>(); // used for battle end event listener to check for to despawn Pokemon or not
-    public static Map<UUID, List<PokemonEntity>> playerPokemonCount = new HashMap<>();
+        if (area == null) {
 
-    @Override
-    public void onPlayerMove (ServerPlayerEntity player, int steps) {
-
-        if (!player.isCreative() && !player.isSpectator()) {
-
-            if (TickListener.timeBetweenSurfSpawns.containsKey(player.getUuid())) return;
-            TickListener.timeBetweenSurfSpawns.put(player.getUuid(), 0);
-            int x = player.getBlockPos().getX();
-            int y = player.getBlockPos().getY();
-            int z = player.getBlockPos().getZ();
-            World world = player.getWorld();
-            BlockPos playerPos = player.getBlockPos();
-            BlockState state = world.getBlockState(playerPos);
-            String blockID = Registries.BLOCK.getId(state.getBlock()).toString();
-            List<Area> areas = AreaHandler.getSortedAreas(x, y, z, world);
-            if (areas.isEmpty()) return;
-
-            Map<Area, List<UUID>> p = AreaHandler.playersInArea.get(RegionHandler.getRegionAtPlayer(player).getName());
-            for (Area area : areas) {
-
-                SpawnArea currentSpawnArea = SpawnAreaHandler.areaMap.get(area);
-                if (currentSpawnArea.getSurfSpawnerSettings().getBlockIDs().contains(blockID)) {
-
-                    if (currentSpawnArea.getSurfSpawnerSettings().doesAutoBattle() && BattleRegistry.INSTANCE.getBattleByParticipatingPlayer(player) != null) break;
-                    if (currentSpawnArea.getSurfSpawnerSettings().doesAutoBattle() && !MiscUtils.canPlayerBattle(player)) break;
-                    if (p.containsKey(area)) {
-
-                        List<UUID> uuids = p.get(area);
-                        List<PokemonEntity> playersSpawnedPokemon = new ArrayList<>();
-                        if (uuids.contains(player.getUuid())) {
-
-                            AtomicInteger count = new AtomicInteger(0);
-                            for (UUID u : uuids) {
-
-                                if (u.toString().equalsIgnoreCase(player.getUuid().toString())) {
-
-                                    if (playerPokemonCount.containsKey(u)) {
-
-                                        count.set(playerPokemonCount.get(u).size());
-                                        playersSpawnedPokemon = playerPokemonCount.get(u);
-
-                                    }
-                                    break;
-
-                                }
-
-                            }
-
-                            if (count.get() >= currentSpawnArea.getSurfSpawnerSettings().getSpawnLimit()) continue;
-
-                            List<PokemonEntity> finalPlayersSpawnedPokemon = playersSpawnedPokemon;
-                            SpawnManager.spawnerLogicThread.execute(() -> {
-
-                                List<GeneratedSpawn> toSpawn = SpawnGenerator.generateSurfSpawn(area, player);
-                                if (toSpawn.isEmpty()) return;
-                                if (!currentSpawnArea.getSurfSpawnerSettings().doesAutoBattle()) {
-
-                                    player.getServer().executeSync(() -> {
-
-                                        for (GeneratedSpawn spawn : toSpawn) {
-
-                                            if (spawn == null) continue;
-                                            Pokemon poke = spawn.getPokemon();
-                                            BlockPos pos = spawn.getSpawnLocation();
-                                            int spawnX = pos.getX();
-                                            int spawnY = pos.getY();
-                                            int spawnZ = pos.getZ();
-                                            List<Area> areasAtSpawn = AreaHandler.getFromLocation(spawnX, spawnY, spawnZ, player.getWorld());
-                                            if (areasAtSpawn.isEmpty()) continue;
-                                            PokemonEntity entity = new PokemonEntity(player.getWorld(), poke, CobblemonEntities.POKEMON);
-                                            entity.setPosition(spawnX, spawnY + 1.5, spawnZ);
-                                            player.getWorld().spawnEntity(entity);
-                                            finalPlayersSpawnedPokemon.add(entity);
-                                            count.getAndIncrement();
-                                            if (count.get() >= currentSpawnArea.getSurfSpawnerSettings().getSpawnLimit()) {
-
-                                                break;
-
-                                            }
-                                            playerPokemonCount.put(player.getUuid(), finalPlayersSpawnedPokemon);
-                                            if (currentSpawnArea.getSurfSpawnerSettings().doesDespawnAfterBattle()) {
-
-                                                spawnedPokemonUUIDs.add(entity.getUuid());
-
-                                            }
-                                            String messageType = "";
-                                            if (poke.getShiny()) {
-
-                                                messageType = "-Shiny";
-
-                                            }
-                                            messageType = "Spawn-Message" + messageType;
-                                            String message = currentSpawnArea.getSurfSpawnerSettings().getMessagesMap().get(messageType);
-                                            if (!message.equalsIgnoreCase("")) {
-
-                                                player.sendMessage(FancyTextHandler.getFormattedText(message.replace("%pokemon%", poke.getSpecies().getName())), true);
-
-                                            }
-
-                                        }
-
-                                    });
-
-                                } else {
-
-                                    player.getServer().executeSync(() -> {
-
-                                        GeneratedSpawn spawn = RandomHandler.getRandomElementFromList(toSpawn);
-                                        if (spawn == null) return;
-                                        Pokemon poke = spawn.getPokemon();
-                                        BlockPos pos = player.getBlockPos();
-                                        int spawnX = pos.getX();
-                                        int spawnY = pos.getY();
-                                        int spawnZ = pos.getZ();
-                                        PokemonEntity entity = new PokemonEntity(player.getWorld(), poke, CobblemonEntities.POKEMON);
-                                        entity.setPosition(spawnX, spawnY + 1.5, spawnZ);
-                                        player.getWorld().spawnEntity(entity);
-                                        finalPlayersSpawnedPokemon.add(entity);
-                                        count.getAndIncrement();
-                                        playerPokemonCount.put(player.getUuid(), finalPlayersSpawnedPokemon);
-                                        if (currentSpawnArea.getSurfSpawnerSettings().doesDespawnAfterBattle()) {
-
-                                            spawnedPokemonUUIDs.add(entity.getUuid());
-
-                                        }
-                                        String messageType = "";
-                                        if (poke.getShiny()) {
-
-                                            messageType = "-Shiny";
-
-                                        }
-                                        messageType = "Spawn-Message" + messageType;
-                                        String message = currentSpawnArea.getSurfSpawnerSettings().getMessagesMap().get(messageType);
-                                        if (!message.equalsIgnoreCase("")) {
-
-                                            player.sendMessage(FancyTextHandler.getFormattedText(message.replace("%pokemon%", poke.getSpecies().getName())), true);
-
-                                        }
-                                        Timer t = new Timer();
-                                        t.schedule(new TimerTask() {
-
-                                            @Override
-                                            public void run() {
-
-                                                if (BattleRegistry.INSTANCE.getBattleByParticipatingPlayer(player) == null) {
-
-                                                    BattleBuilder.INSTANCE.pve(player, entity, null).ifSuccessful(function -> {
-
-                                                        BattleUtils.autoBattlePlayerUUIDs.add(player.getUuid());
-                                                        return Unit.INSTANCE;
-
-                                                    });
-
-                                                }
-                                            }
-
-                                        }, 10);
-
-                                    });
-
-                                }
-
-                            });
-
-                        }
-
-                    }
-
-                }
-
-            }
+            SpawnStepTracker.reset(player.getUuid(), SpawnType.SURF);
+            return;
 
         }
+        SpawnerData spawner = SpawnRegistry.get(area, SpawnType.SURF);
+        if (spawner == null || spawner.spawns().isEmpty()) {
+
+            SpawnStepTracker.reset(player.getUuid(), SpawnType.SURF);
+            return;
+
+        }
+        SpawnerSettings settings = spawner.settings();
+        if (settings.spawnAttemptChance() <= 0) {
+
+            SpawnStepTracker.reset(player.getUuid(), SpawnType.SURF);
+            return;
+
+        }
+        ServerWorld world = player.getServerWorld();
+        if (!world.getFluidState(position).isIn(FluidTags.WATER)) {
+
+            SpawnStepTracker.reset(player.getUuid(), SpawnType.SURF);
+            return;
+
+        }
+        String block = Registries.BLOCK.getId(world.getBlockState(position).getBlock()).toString();
+        if (!settings.blockIDs().isEmpty() && !settings.blockIDs().contains(block)) {
+
+            SpawnStepTracker.reset(player.getUuid(), SpawnType.SURF);
+            return;
+
+        }
+        if (!SpawnStepTracker.increment(player, area, SpawnType.SURF, stepsTaken, settings.stepsBetweenAttempts())) return;
+        SpawnContext context = SpawnContextFactory.create(player, world, position, area, SpawnType.SURF);
+        SpawnHandler.attemptSpawn(context);
 
     }
 

@@ -1,23 +1,75 @@
 package com.lypaka.spawnmanager.Commands;
 
-import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
-
-import java.util.Arrays;
-import java.util.List;
+import com.lypaka.lypakautils.Handlers.PermissionHandler;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.server.command.CommandManager;
+import net.minecraft.server.command.ServerCommandSource;
+import net.minecraft.server.network.ServerPlayerEntity;
 
 public class SpawnManagerCommand {
 
-    public static List<String> ALIASES = Arrays.asList("spawnmanager", "spawns", "sman");
+    public static void register (CommandDispatcher<ServerCommandSource> dispatcher) {
 
-    public static void register() {
+        dispatcher.register(
+                CommandManager.literal("spawnmanager")
+                        .then(
+                                CommandManager.literal("menu")
+                                        .executes(CommandExecutors::menu)
+                        )
+                        .then(CommandManager.literal("reload")
+                                .requires(source -> hasPermission(source, "spawnmanager.command.reload"))
+                                .then(CommandManager.argument("region", StringArgumentType.word())
+                                        .suggests(CommandSuggestions::suggestRegions)
+                                        .then(CommandManager.argument("area", StringArgumentType.word())
+                                                .suggests(CommandSuggestions::suggestAreas)
+                                                .then(CommandManager.argument("type", StringArgumentType.word())
+                                                        .suggests(CommandSuggestions::suggestTypes)
+                                                        .executes(CommandExecutors::reload)
+                                                        .then(CommandManager.argument("file", StringArgumentType.word())
+                                                                .suggests(CommandSuggestions::suggestFiles)
+                                                                .executes(CommandExecutors::reloadFile)
+                                                        )
+                                                )
+                                        )
+                                )
+                        )
+                        .then(CommandManager.literal("add")
+                                .requires(source -> hasPermission(source, "spawnmanager.command.add"))
+                                .then(CommandManager.argument("region", StringArgumentType.word())
+                                        .suggests(CommandSuggestions::suggestRegions)
+                                        .then(CommandManager.argument("area", StringArgumentType.word())
+                                                .suggests(CommandSuggestions::suggestAreas)
+                                                .then(CommandManager.argument("type", StringArgumentType.word())
+                                                        .suggests(CommandSuggestions::suggestTypes)
+                                                        .then(CommandManager.argument("pokemon", StringArgumentType.word())
+                                                                .suggests(CommandSuggestions::suggestSpecies)
+                                                                .then(CommandManager.argument("form", StringArgumentType.string())
+                                                                        .suggests(CommandSuggestions::suggestForms)
+                                                                        .then(CommandManager.argument("levels", StringArgumentType.string())
+                                                                                .then(CommandManager.argument("weight", DoubleArgumentType.doubleArg(0))
+                                                                                        .executes(CommandExecutors::add)
+                                                                                )
+                                                                        )
+                                                                )
+                                                        )
+                                                )
+                                        )
+                                )
+                        )
+        );
 
-        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+    }
 
-            new AddCommand(dispatcher);
-            new MenuCommand(dispatcher);
-            new ReloadCommand(dispatcher);
+    private static boolean hasPermission (ServerCommandSource source, String permission) {
 
-        });
+        if (source.getEntity() instanceof ServerPlayerEntity player) {
+
+            return PermissionHandler.hasPermission(player, permission);
+
+        }
+        return source.hasPermissionLevel(4);
 
     }
 
